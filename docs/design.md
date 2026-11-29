@@ -298,4 +298,4 @@ students (see the utility function in section 5).
 With the final values, all three demo students get a different action, each
 with a clear margin. All values still follow the direction-of-effect patterns
 described in section 3. The resulting expected utilities are in section 5,
-and more scenarios will be documented in `docs/results.md`.
+and more scenarios are in [`results.md`](results.md).

@@ -161,7 +161,9 @@ out of 100:
 These answers are **not hard-coded**. The scenarios contain only the evidence;
 the actions come out of the network and the utility function. Why each action
 wins is explained in the [design document](docs/design.md#5-utility-and-decision).
-More scenarios will be added to `docs/results.md`.
+The [results document](docs/results.md) adds four extra scenarios that each
+change one thing about a demo student (for example the same student with the
+exam closer), and a table of the decision for every possible situation.
 
 ## Project status
 
@@ -175,7 +177,7 @@ More scenarios will be added to `docs/results.md`.
 | 4 | Utility function and decision making | ✅ |
 | 5 | Full Google Calendar integration | ✅ |
 | 6 | Command-line program | ✅ |
-| 7 | Scenario results | ⏳ |
+| 7 | Scenario results | ✅ |
 | 8 | Final documentation and presentation | ⏳ |
 
 ## Tech stack
@@ -291,7 +293,10 @@ python -m planner.main --scenario advanced
 ```
 
 This skips the questions and uses the evidence from
-[Demo scenarios](#demo-scenarios), which is handy for a demo. Answer `n` to the
+[Demo scenarios](#demo-scenarios), which is handy for a demo. The extra
+scenarios from the [results document](docs/results.md), such as
+`advanced-exam-soon`, work the same way; `python -m planner.main --help` lists
+every name. Answer `n` to the
 calendar question to see the recommendation without adding anything.
 
 ## Running the tests
@@ -314,7 +319,8 @@ same three commands on every push and pull request.
 bayesian-study-planner/
 ├── .github/workflows/ci.yml   # CI: lint + tests on every push and pull request
 ├── docs/
-│   └── design.md              # variables, structure, every CPT with justifications
+│   ├── design.md              # variables, structure, every CPT with justifications
+│   └── results.md             # every scenario's EU table, explanation, limitations
 ├── planner/
 │   ├── __init__.py
 │   ├── network.py             # Bayesian network structure and CPTs (build_model)
@@ -328,10 +334,10 @@ bayesian-study-planner/
 │   ├── test_decision.py
 │   ├── test_scenarios.py
 │   ├── test_calendar_client.py
-│   └── test_main.py
+│   ├── test_main.py
+│   └── test_results_doc.py    # keeps docs/results.md in sync with the model
 ├── pyproject.toml             # ruff and pytest settings
 ├── requirements.txt           # runtime dependencies (pinned)
 └── requirements-dev.txt       # testing and linting tools (pinned)
 ```
 
-Planned addition: `docs/results.md` (results for more scenarios).
