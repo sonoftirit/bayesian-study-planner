@@ -27,3 +27,19 @@ SCENARIOS = {
         "DaysLeft": "Many",
     },
 }
+
+# Extra scenarios for docs/results.md. Each changes one thing about a demo
+# student, to show how the decision reacts to that change.
+EXTRA_SCENARIOS = {
+    # The advanced student, but the exam is only a few days away.
+    "advanced-exam-soon": {**SCENARIOS["advanced"], "DaysLeft": "Few"},
+    # The average student, but the exam is only a few days away.
+    "average-exam-soon": {**SCENARIOS["average"], "DaysLeft": "Few"},
+    # The struggling student, but with plenty of time before the exam.
+    "struggling-more-time": {**SCENARIOS["struggling"], "DaysLeft": "Many"},
+    # Between the average and struggling students: two hard concepts.
+    "two-hard-concepts": {**SCENARIOS["average"], "Difficulty_C": "Hard"},
+}
+
+# Everything that `python -m planner.main --scenario` can run.
+ALL_SCENARIOS = {**SCENARIOS, **EXTRA_SCENARIOS}

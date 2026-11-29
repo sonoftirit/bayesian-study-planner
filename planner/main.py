@@ -17,7 +17,7 @@ from planner.calendar_client import (
 )
 from planner.decision import best_action
 from planner.network import CONCEPTS, difficulty_node
-from planner.scenarios import SCENARIOS
+from planner.scenarios import ALL_SCENARIOS
 
 FEW_DAYS_MAX = 3  # "Few" days left means the exam is at most 3 days away
 
@@ -187,8 +187,9 @@ def parse_args(argv):
     )
     parser.add_argument(
         "--scenario",
-        choices=SCENARIOS,
-        help="run a predefined student instead of answering questions",
+        choices=ALL_SCENARIOS,
+        help="run a predefined student instead of answering questions "
+        "(struggling, average and advanced are the main demo students)",
     )
     return parser.parse_args(argv)
 
@@ -199,9 +200,9 @@ def main(argv=None):
     today = vancouver_today()
     try:
         if args.scenario:
-            print(f"Scenario: {args.scenario} student")
+            print(f"Scenario: {args.scenario}")
             # A copy, so nothing done here can change the shared scenario.
-            evidence, exam_note = dict(SCENARIOS[args.scenario]), None
+            evidence, exam_note = dict(ALL_SCENARIOS[args.scenario]), None
         else:
             evidence, exam_date = collect_evidence(today)
             exam_note = describe_exam(exam_date, today)

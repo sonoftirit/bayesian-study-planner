@@ -3,7 +3,7 @@
 import pytest
 
 from planner.decision import best_action, validate_evidence
-from planner.scenarios import SCENARIOS
+from planner.scenarios import ALL_SCENARIOS, EXTRA_SCENARIOS, SCENARIOS
 
 # What the assignment expects for each demo student. These are checked against
 # the model's output; the planner itself never looks at this table.
@@ -51,3 +51,46 @@ def test_scenario_gets_the_expected_action(name, expected):
 def test_scenario_winner_is_clear(name):
     eus = sorted(best_action(SCENARIOS[name]).expected_utilities.values())
     assert eus[-1] - eus[-2] >= MIN_MARGIN
+
+
+# --- Extra scenarios for docs/results.md -------------------------------------
+
+# Each extra scenario: the demo student it starts from, the one thing it
+# changes, and the action the results document reports for it.
+EXTRA_EXPECTATIONS = {
+    "advanced-exam-soon": ("advanced", "DaysLeft", "Light"),
+    "average-exam-soon": ("average", "DaysLeft", "Light"),
+    "struggling-more-time": ("struggling", "DaysLeft", "Intense"),
+    "two-hard-concepts": ("average", "Difficulty_C", "Intense"),
+}
+
+
+def test_every_extra_scenario_is_checked():
+    assert set(EXTRA_SCENARIOS) == set(EXTRA_EXPECTATIONS)
+
+
+def test_extra_scenarios_do_not_replace_the_demo_students():
+    assert ALL_SCENARIOS == {**SCENARIOS, **EXTRA_SCENARIOS}
+    assert not set(SCENARIOS) & set(EXTRA_SCENARIOS)
+
+
+@pytest.mark.parametrize("name", EXTRA_SCENARIOS)
+def test_extra_scenario_changes_exactly_one_thing(name):
+    base, changed, _ = EXTRA_EXPECTATIONS[name]
+    validate_evidence(EXTRA_SCENARIOS[name])
+    differences = {
+        variable
+        for variable, state in EXTRA_SCENARIOS[name].items()
+        if SCENARIOS[base][variable] != state
+    }
+    assert differences == {changed}
+
+
+@pytest.mark.parametrize("name", EXTRA_SCENARIOS)
+def test_extra_scenario_gets_the_documented_action(name):
+    _, _, expected = EXTRA_EXPECTATIONS[name]
+    eus = best_action(EXTRA_SCENARIOS[name]).expected_utilities
+    ranked = sorted(eus.values())
+
+    assert max(eus, key=eus.get) == expected
+    assert ranked[-1] - ranked[-2] >= MIN_MARGIN

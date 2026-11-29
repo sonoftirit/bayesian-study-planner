@@ -166,7 +166,7 @@ def test_scenario_prints_its_recommendation(run, calendar_calls, name, expected)
     code, out = run(["--scenario", name], ["n"])
 
     assert code == 0
-    assert f"Scenario: {name} student" in out
+    assert f"Scenario: {name}\n" in out
     assert f"Recommendation: {expected} (" in out
     assert "Nothing was added to your calendar." in out
     assert calendar_calls == []
