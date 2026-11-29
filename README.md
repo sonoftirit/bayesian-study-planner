@@ -31,6 +31,7 @@ last-minute cramming stress.
 - [Project status](#project-status)
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
+- [Running the planner](#running-the-planner)
 - [Running the tests](#running-the-tests)
 - [Project structure](#project-structure)
 
@@ -173,7 +174,7 @@ More scenarios will be added to `docs/results.md`.
 | 3 | Inference with Variable Elimination | ✅ |
 | 4 | Utility function and decision making | ✅ |
 | 5 | Full Google Calendar integration | ✅ |
-| 6 | Command-line program | ⏳ |
+| 6 | Command-line program | ✅ |
 | 7 | Scenario results | ⏳ |
 | 8 | Final documentation and presentation | ⏳ |
 
@@ -240,6 +241,59 @@ prints its ID. It does not add any events.
 While the app is in testing mode, Google ends the saved login after 7 days. The
 planner notices this and simply opens the browser login again.
 
+## Running the planner
+
+Run these from the project folder (where `credentials.json` is), with the
+virtual environment active.
+
+### Answer a few questions
+
+```powershell
+python -m planner.main
+```
+
+The planner asks for the exam date and how hard each of the three concepts is
+for you. "Few" days left means the exam is 3 days away or less. A mistyped
+answer is explained and asked again, and Ctrl+C stops the program at any time.
+
+```
+Exam date (YYYY-MM-DD): 2026-12-01
+How hard is concept A for you? (easy/hard): easy
+How hard is concept B for you? (easy/hard): hard
+How hard is concept C for you? (easy/hard): easy
+
+Evidence
+  Difficulty_A  Easy
+  Difficulty_B  Hard
+  Difficulty_C  Easy
+  DaysLeft      Few (3 days until the exam on Tue 1 Dec 2026)
+
+Expected utility (out of 100)
+  Intense   64.26
+  Light     70.80  <- best
+  Rest      59.91
+
+Recommendation: Light ("Light review session", 1 hour from 10:00 today)
+
+Add this to Google Calendar? (y/n): y
+Added to your Study Planner calendar: https://www.google.com/calendar/event?eid=...
+```
+
+The event is always added for **today**. Timed sessions start at 10:00, even if
+that time has already passed.
+
+### Run a predefined student
+
+```powershell
+python -m planner.main --scenario struggling
+python -m planner.main --scenario average
+python -m planner.main --scenario advanced
+```
+
+This skips the questions and uses the evidence from
+[Demo scenarios](#demo-scenarios), which is handy for a demo. Answer `n` to the
+calendar question to see the recommendation without adding anything.
+
 ## Running the tests
 
 ```powershell
@@ -249,7 +303,9 @@ ruff format --check .     # formatting
 ```
 
 The calendar tests replace Google's service with a mock object, so the test
-suite never needs credentials or a network connection. GitHub Actions runs the
+suite never needs credentials or a network connection. The command-line tests
+type their answers through a fake keyboard, and one test starts the real
+program to check its exit codes and that it prints no warnings. GitHub Actions runs the
 same three commands on every push and pull request.
 
 ## Project structure
@@ -264,17 +320,18 @@ bayesian-study-planner/
 │   ├── network.py             # Bayesian network structure and CPTs (build_model)
 │   ├── decision.py            # inference, utility, expected utility, best_action
 │   ├── scenarios.py           # predefined demo students (evidence only)
-│   └── calendar_client.py     # Google login, Study Planner calendar, events
+│   ├── calendar_client.py     # Google login, Study Planner calendar, events
+│   └── main.py                # command-line program (python -m planner.main)
 ├── tests/
 │   ├── test_package.py
 │   ├── test_network.py
 │   ├── test_decision.py
 │   ├── test_scenarios.py
-│   └── test_calendar_client.py
+│   ├── test_calendar_client.py
+│   └── test_main.py
 ├── pyproject.toml             # ruff and pytest settings
 ├── requirements.txt           # runtime dependencies (pinned)
 └── requirements-dev.txt       # testing and linting tools (pinned)
 ```
 
-Planned additions: `planner/main.py` (command-line program) and
-`docs/results.md`.
+Planned addition: `docs/results.md` (results for more scenarios).
