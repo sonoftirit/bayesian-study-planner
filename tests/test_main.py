@@ -216,6 +216,14 @@ def test_questions_build_the_evidence_and_add_the_event(run, calendar_calls):
     assert f"Added to your Study Planner calendar: {FAKE_LINK}" in out
 
 
+def test_byte_order_mark_from_piped_input_is_ignored(run):
+    # What `"n" | python -m planner.main --scenario average` sends in PowerShell.
+    code, out = run(["--scenario", "average"], ["﻿n"])
+
+    assert code == 0
+    assert "Nothing was added to your calendar." in out
+
+
 def test_bad_answers_are_explained_and_asked_again(run):
     answers = ["soon", "2026-11-01", "2026-12-20", "medium", "easy", "easy", "e"]
     code, out = run([], [*answers, "maybe", "n"])

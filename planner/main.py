@@ -79,8 +79,11 @@ def parse_yes_no(text):
 def ask(question, parse):
     """Ask until `parse` accepts the answer, explaining each mistake."""
     while True:
+        # PowerShell can put an invisible byte order mark (U+FEFF) in front of
+        # text piped into the program; strip() does not remove it.
+        answer = input(question).removeprefix("﻿")
         try:
-            return parse(input(question))
+            return parse(answer)
         except ValueError as error:
             print(f"  {error}")
 
