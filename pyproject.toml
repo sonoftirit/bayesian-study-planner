@@ -16,6 +16,7 @@ testpaths = ["tests"]
 # Lets the tests import the planner package from the project root.
 pythonpath = ["."]
 filterwarnings = [
-    # pgmpy warns about one of its own modules that this project never uses.
-    "ignore:`pgmpy.estimators.StructureScore` is deprecated:FutureWarning",
+    # Turn any other warning into a test failure, so new ones are noticed.
+    # (pgmpy's known import warning is hidden in planner/__init__.py.)
+    "error",
 ]

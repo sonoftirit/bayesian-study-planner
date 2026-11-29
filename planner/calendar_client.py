@@ -12,9 +12,10 @@ from typing import NamedTuple
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
+from google_auth_oauthlib.flow import InstalledAppFlow, WSGITimeoutError
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
+from oauthlib.oauth2 import AccessDeniedError
 
 SCOPES = [
     # Create the app's own calendars, and manage events only in those. The app
@@ -27,6 +28,9 @@ SCOPES = [
 TIME_ZONE = "America/Vancouver"
 CREDENTIALS_FILE = Path("credentials.json")  # OAuth client from Google Cloud
 TOKEN_FILE = Path("token.json")  # saved login, so the browser opens only once
+# Give up on the browser login after this long, instead of waiting forever if
+# the login tab is closed.
+LOGIN_TIMEOUT_SECONDS = 300
 
 CALENDAR_NAME = "Study Planner"
 STUDY_START = datetime.time(10, 0)  # timed study sessions start at 10:00
@@ -67,8 +71,16 @@ def get_credentials():
             creds = None
     if not creds or not creds.valid:
         flow = InstalledAppFlow.from_client_secrets_file(str(CREDENTIALS_FILE), SCOPES)
-        # port=0 picks any free local port for Google to redirect back to.
-        creds = flow.run_local_server(port=0)
+        try:
+            # port=0 picks any free local port for Google to redirect back to.
+            creds = flow.run_local_server(port=0, timeout_seconds=LOGIN_TIMEOUT_SECONDS)
+        except AccessDeniedError:
+            raise PermissionError("The Google login was cancelled.") from None
+        except WSGITimeoutError:
+            raise TimeoutError(
+                "The Google login was not finished within "
+                f"{LOGIN_TIMEOUT_SECONDS // 60} minutes."
+            ) from None
     TOKEN_FILE.write_text(creds.to_json())
     return creds
 

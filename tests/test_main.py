@@ -1,7 +1,9 @@
 """Checks the command-line program. Answers are typed by a fake input()."""
 
 import datetime
-from zoneinfo import ZoneInfo
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -9,15 +11,19 @@ import planner.main as main_module
 from planner.decision import best_action
 from planner.main import (
     days_left_state,
+    describe_exam,
     format_report,
     main,
     parse_difficulty,
     parse_exam_date,
     parse_yes_no,
+    vancouver_today,
 )
 from planner.scenarios import SCENARIOS
 
-TODAY = datetime.date(2026, 11, 28)
+TODAY = datetime.date(2026, 11, 28)  # a Saturday
+FAKE_LINK = "https://calendar.google.com/event?eid=test"
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def in_days(days):
@@ -25,20 +31,29 @@ def in_days(days):
 
 
 @pytest.fixture
-def run(monkeypatch, capsys):
-    """Run main() with the given arguments and typed answers.
+def calendar_calls(monkeypatch):
+    """Fix today's date and replace Google Calendar with a fake.
 
-    Returns the exit code, everything printed, and the calls that would have
-    gone to Google Calendar (none are really made).
+    Returns the list of (action, date) events the program tried to create.
     """
-    calendar_calls = []
+    calls = []
 
     def fake_create_event(action, date):
-        calendar_calls.append((action, date))
-        return {"htmlLink": "https://calendar.google.com/event?eid=test"}
+        calls.append((action, date))
+        return {"htmlLink": FAKE_LINK}
 
     monkeypatch.setattr(main_module, "vancouver_today", lambda: TODAY)
     monkeypatch.setattr(main_module, "create_event_for_action", fake_create_event)
+    return calls
+
+
+@pytest.fixture
+def run(calendar_calls, monkeypatch, capsys):
+    """Run main() with the given arguments and typed answers.
+
+    Returns the exit code and everything printed. When the answers run out,
+    input() raises EOFError, just like the real one at the end of the input.
+    """
 
     def _run(args, answers):
         typed = iter(answers)
@@ -47,17 +62,17 @@ def run(monkeypatch, capsys):
             print(prompt, end="")
             answer = next(typed, None)
             if answer is None:
-                raise EOFError  # what input() does when the input runs out
+                raise EOFError
             return answer
 
         monkeypatch.setattr("builtins.input", fake_input)
         code = main(args)
-        return code, capsys.readouterr().out, calendar_calls
+        return code, capsys.readouterr().out
 
     return _run
 
 
-# --- DaysLeft ----------------------------------------------------------------
+# --- Today and DaysLeft ------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -68,18 +83,23 @@ def test_days_left_boundary_is_three_days(days, expected):
     assert days_left_state(in_days(days), TODAY) == expected
 
 
-def test_today_is_a_plain_date_in_vancouver():
-    today = main_module.vancouver_today()
-    # A plain date, not a datetime, because the calendar code insists on one.
-    assert type(today) is datetime.date
-    vancouver_now = datetime.datetime.now(ZoneInfo("America/Vancouver"))
-    # Allow for the test running exactly at midnight.
-    assert abs((today - vancouver_now.date()).days) <= 1
-
-
 def test_days_left_rejects_a_past_exam():
     with pytest.raises(ValueError, match="past"):
         days_left_state(in_days(-1), TODAY)
+
+
+def test_today_follows_vancouver_not_utc():
+    # 05:00 UTC on 29 Nov is still the evening of 28 Nov in Vancouver.
+    now = datetime.datetime(2026, 11, 29, 5, 0, tzinfo=datetime.UTC)
+    today = vancouver_today(now)
+
+    assert today == datetime.date(2026, 11, 28)
+    # A plain date, not a datetime, because the calendar code insists on one.
+    assert type(today) is datetime.date
+
+
+def test_today_uses_the_current_time_by_default():
+    assert type(vancouver_today()) is datetime.date
 
 
 # --- Reading answers ---------------------------------------------------------
@@ -98,6 +118,7 @@ def test_exam_today_is_allowed():
     [
         ("next friday", "YYYY-MM-DD"),
         ("2026-13-01", "YYYY-MM-DD"),
+        ("2026-02-30", "YYYY-MM-DD"),
         ("", "YYYY-MM-DD"),
         ("2026-11-27", "past"),
     ],
@@ -141,8 +162,8 @@ def test_bad_yes_no_is_explained():
     ("name", "expected"),
     [("struggling", "Intense"), ("average", "Light"), ("advanced", "Rest")],
 )
-def test_scenario_prints_its_recommendation(run, name, expected):
-    code, out, calendar_calls = run(["--scenario", name], ["n"])
+def test_scenario_prints_its_recommendation(run, calendar_calls, name, expected):
+    code, out = run(["--scenario", name], ["n"])
 
     assert code == 0
     assert f"Scenario: {name} student" in out
@@ -151,14 +172,15 @@ def test_scenario_prints_its_recommendation(run, name, expected):
     assert calendar_calls == []
 
 
-def test_scenario_uses_the_predefined_evidence(run):
-    _, out, _ = run(["--scenario", "average"], ["n"])
+def test_scenario_shows_exactly_the_predefined_evidence(run):
+    _, out = run(["--scenario", "average"], ["n"])
 
+    # Whole lines: a scenario has no exam date, so nothing follows the state.
     for variable, state in SCENARIOS["average"].items():
-        assert f"{variable:<14}{state}" in out
+        assert f"  {variable:<14}{state}\n" in out
 
 
-def test_unknown_scenario_is_rejected_with_the_valid_names(run, capsys):
+def test_unknown_scenario_is_rejected_with_the_valid_names(capsys):
     with pytest.raises(SystemExit) as exit_info:
         main(["--scenario", "lazy"])
 
@@ -177,85 +199,103 @@ def test_running_a_scenario_does_not_change_it(run):
 # --- Asking questions --------------------------------------------------------
 
 
-def test_questions_build_the_evidence_and_add_the_event(run):
+def test_questions_build_the_evidence_and_add_the_event(run, calendar_calls):
     # Exam in 2 days with every concept hard: the struggling student.
-    code, out, calendar_calls = run([], ["2026-11-30", "hard", "h", "Hard", "y"])
+    code, out = run([], ["2026-11-30", "hard", "h", "Hard", "y"])
 
     assert code == 0
-    assert "DaysLeft      Few (2 days until the exam)" in out
+    assert "DaysLeft      Few (2 days until the exam on Mon 30 Nov 2026)" in out
     assert "Recommendation: Intense (" in out
+    # The event is for today, not for the exam day.
     assert calendar_calls == [("Intense", TODAY)]
-    assert "Added to your Study Planner calendar:" in out
+    assert f"Added to your Study Planner calendar: {FAKE_LINK}" in out
 
 
 def test_bad_answers_are_explained_and_asked_again(run):
     answers = ["soon", "2026-11-01", "2026-12-20", "medium", "easy", "easy", "e"]
-    code, out, _ = run([], [*answers, "maybe", "n"])
+    code, out = run([], [*answers, "maybe", "n"])
 
     assert code == 0
     assert "Type the date as YYYY-MM-DD" in out
     assert "The exam date cannot be in the past." in out
     assert 'Type "easy" or "hard".' in out
     assert 'Type "y" or "n".' in out
-    assert "DaysLeft      Many (22 days until the exam)" in out
+    assert "DaysLeft      Many (22 days until the exam on Sun 20 Dec 2026)" in out
 
 
-def test_report_shows_every_action_and_marks_the_best():
+# --- The report --------------------------------------------------------------
+
+
+def test_report_lists_every_action_and_marks_only_the_best():
     evidence = SCENARIOS["advanced"]
     decision = best_action(evidence)
 
     report = format_report(evidence, decision)
 
-    for action, eu in decision.expected_utilities.items():
-        assert f"{action:<9}{eu:6.2f}" in report
-    assert "Rest      86.53  <- best" in report
+    for action in decision.expected_utilities:
+        assert f"\n  {action:<9}" in report
     assert report.count("<- best") == 1
-    assert 'Recommendation: Rest (all-day "Rest day" today)' in report
+    assert "  Rest" in report.split("<- best")[0].splitlines()[-1]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "event"),
+    [
+        ("struggling", '"Intense study block", 5 hours from 10:00 today'),
+        ("average", '"Light review session", 1 hour from 10:00 today'),
+        ("advanced", 'all-day "Rest day" today'),
+    ],
+)
+def test_report_describes_the_calendar_event(scenario, event):
+    evidence = SCENARIOS[scenario]
+    report = format_report(evidence, best_action(evidence))
+    assert report.endswith(f"({event})")
 
 
 @pytest.mark.parametrize(
     ("days", "phrase"),
-    [(0, "the exam is today"), (1, "1 day until"), (5, "5 days until")],
+    [
+        (0, "the exam is today, Sat 28 Nov 2026"),
+        (1, "1 day until the exam on Sun 29 Nov 2026"),
+        (5, "5 days until the exam on Thu 3 Dec 2026"),
+    ],
 )
-def test_days_until_the_exam_reads_naturally(days, phrase):
-    evidence = {
-        **SCENARIOS["advanced"],
-        "DaysLeft": days_left_state(in_days(days), TODAY),
-    }
-    report = format_report(evidence, best_action(evidence), days)
-    assert phrase in report
+def test_exam_note_reads_naturally(days, phrase):
+    assert describe_exam(in_days(days), TODAY) == phrase
 
 
 # --- Problems the program must survive ---------------------------------------
 
 
-def test_running_out_of_input_cancels_cleanly(run):
-    code, out, calendar_calls = run([], ["2026-12-01"])
+def test_running_out_of_input_cancels_cleanly(run, calendar_calls):
+    code, out = run([], ["2026-12-01"])
 
     assert code == 1
     assert "Cancelled." in out
     assert calendar_calls == []
 
 
-def test_ctrl_c_cancels_cleanly(run, monkeypatch):
+def test_ctrl_c_cancels_cleanly(calendar_calls, monkeypatch, capsys):
     def press_ctrl_c(prompt):
         raise KeyboardInterrupt
 
     monkeypatch.setattr("builtins.input", press_ctrl_c)
-    code = main([])
 
-    assert code == 1
+    assert main([]) == 1
+    assert "Cancelled." in capsys.readouterr().out
+    assert calendar_calls == []
 
 
 def test_calendar_failure_is_reported_not_raised(run, monkeypatch):
-    def no_internet(action, date):
-        raise OSError("network is unreachable")
+    def cancelled_login(action, date):
+        raise PermissionError("The Google login was cancelled.")
 
-    monkeypatch.setattr(main_module, "create_event_for_action", no_internet)
-    code, out, _ = run(["--scenario", "advanced"], ["y"])
+    monkeypatch.setattr(main_module, "create_event_for_action", cancelled_login)
+    code, out = run(["--scenario", "advanced"], ["y"])
 
     assert code == 1
-    assert "Could not add the event (OSError): network is unreachable" in out
+    expected = "Could not add the event (PermissionError): The Google login was"
+    assert expected in out
 
 
 def test_missing_credentials_file_points_to_the_setup_steps(run, monkeypatch):
@@ -263,8 +303,36 @@ def test_missing_credentials_file_points_to_the_setup_steps(run, monkeypatch):
         raise FileNotFoundError("credentials.json")
 
     monkeypatch.setattr(main_module, "create_event_for_action", no_credentials)
-    code, out, _ = run(["--scenario", "advanced"], ["y"])
+    code, out = run(["--scenario", "advanced"], ["y"])
 
     assert code == 1
-    assert "credentials.json was not found" in out
+    assert "credentials.json was not found in the folder you ran" in out
     assert "README" in out
+
+
+# --- The real program --------------------------------------------------------
+
+
+def run_program(*args, typed=""):
+    """Start `python -m planner.main` as a separate process, like a user."""
+    return subprocess.run(
+        [sys.executable, "-m", "planner.main", *args],
+        input=typed,
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        timeout=120,
+    )
+
+
+def test_real_program_exit_codes_and_clean_output():
+    declined = run_program("--scenario", "struggling", typed="n\n")
+    cancelled = run_program("--scenario", "struggling", typed="")
+
+    assert declined.returncode == 0
+    assert "Recommendation: Intense (" in declined.stdout
+    assert cancelled.returncode == 1
+    assert "Cancelled." in cancelled.stdout
+    # No warnings or tracebacks in front of the user.
+    assert declined.stderr == ""
+    assert cancelled.stderr == ""

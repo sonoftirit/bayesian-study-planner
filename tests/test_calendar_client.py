@@ -7,7 +7,9 @@ from unittest.mock import MagicMock
 
 import pytest
 from google.auth.exceptions import RefreshError
+from google_auth_oauthlib.flow import WSGITimeoutError
 from googleapiclient.errors import HttpError
+from oauthlib.oauth2 import AccessDeniedError
 
 import planner.calendar_client as calendar_client
 from planner.calendar_client import (
@@ -289,6 +291,31 @@ def test_saved_login_missing_a_permission_asks_to_log_in_again(login, old_scopes
 def test_first_run_opens_the_browser_login(login):
     assert calendar_client.get_credentials() is login.new_creds
     assert login.token_file.read_text() == '{"new": "login"}'
+
+
+def test_browser_login_gives_up_instead_of_waiting_forever(login):
+    calendar_client.get_credentials()
+
+    browser_login = login.flow.from_client_secrets_file.return_value.run_local_server
+    assert browser_login.call_args.kwargs["timeout_seconds"] == 300
+
+
+@pytest.mark.parametrize(
+    ("library_error", "friendly_error", "message"),
+    [
+        (AccessDeniedError(), PermissionError, "login was cancelled"),
+        (WSGITimeoutError(), TimeoutError, "not finished within 5 minutes"),
+    ],
+)
+def test_failed_browser_login_explains_what_happened(
+    login, library_error, friendly_error, message
+):
+    browser_login = login.flow.from_client_secrets_file.return_value.run_local_server
+    browser_login.side_effect = library_error
+
+    with pytest.raises(friendly_error, match=message):
+        calendar_client.get_credentials()
+    assert not login.token_file.exists()  # nothing half-saved
 
 
 def test_expired_login_is_refreshed_without_the_browser(login, monkeypatch):

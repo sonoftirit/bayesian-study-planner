@@ -25,9 +25,14 @@ FEW_DAYS_MAX = 3  # "Few" days left means the exam is at most 3 days away
 # --- Turning answers into evidence -------------------------------------------
 
 
-def vancouver_today():
-    """Today's date in Vancouver, whatever time zone the computer is set to."""
-    return datetime.datetime.now(ZoneInfo(TIME_ZONE)).date()
+def vancouver_today(now=None):
+    """Today's date in Vancouver, whatever time zone the computer is set to.
+
+    `now` is the current moment; the tests pass a fixed one.
+    """
+    if now is None:
+        now = datetime.datetime.now(datetime.UTC)
+    return now.astimezone(ZoneInfo(TIME_ZONE)).date()
 
 
 def days_left_state(exam_date, today):
@@ -83,7 +88,7 @@ def ask(question, parse):
 def collect_evidence(today):
     """Ask for the exam date and each concept's difficulty.
 
-    Returns the evidence for the network and the number of days until the exam.
+    Returns the evidence for the network and the exam date.
     """
     exam_date = ask("Exam date (YYYY-MM-DD): ", lambda t: parse_exam_date(t, today))
     evidence = {
@@ -93,17 +98,23 @@ def collect_evidence(today):
         for concept in CONCEPTS
     }
     evidence["DaysLeft"] = days_left_state(exam_date, today)
-    return evidence, (exam_date - today).days
+    return evidence, exam_date
 
 
 # --- Showing the result ------------------------------------------------------
 
 
-def describe_days(days_until):
-    if days_until == 0:
-        return "the exam is today"
-    unit = "day" if days_until == 1 else "days"
-    return f"{days_until} {unit} until the exam"
+def describe_exam(exam_date, today):
+    """For example "2 days until the exam on Mon 30 Nov 2026".
+
+    Showing the date as understood lets the user spot a typo.
+    """
+    readable = f"{exam_date:%a} {exam_date.day} {exam_date:%b %Y}"
+    days = (exam_date - today).days
+    if days == 0:
+        return f"the exam is today, {readable}"
+    unit = "day" if days == 1 else "days"
+    return f"{days} {unit} until the exam on {readable}"
 
 
 def describe_event(action):
@@ -118,12 +129,16 @@ def describe_event(action):
     )
 
 
-def format_report(evidence, decision, days_until=None):
-    """The evidence, the expected utility of every action, and the choice."""
+def format_report(evidence, decision, exam_note=None):
+    """The evidence, the expected utility of every action, and the choice.
+
+    `exam_note` (from describe_exam) is shown next to DaysLeft when the user
+    typed an exam date; predefined scenarios have none.
+    """
     lines = ["", "Evidence"]
     for variable, state in evidence.items():
-        if variable == "DaysLeft" and days_until is not None:
-            state = f"{state} ({describe_days(days_until)})"
+        if variable == "DaysLeft" and exam_note:
+            state = f"{state} ({exam_note})"
         lines.append(f"  {variable:<14}{state}")
 
     lines += ["", "Expected utility (out of 100)"]
@@ -147,14 +162,15 @@ def add_to_calendar(action, date):
         event = create_event_for_action(action, date)
     except FileNotFoundError:
         print(
-            "Could not add the event: credentials.json was not found. "
-            'See "Set up Google Calendar access" in the README.'
+            "Could not add the event: credentials.json was not found in the "
+            "folder you ran the planner from. See "
+            '"Set up Google Calendar access" in the README.'
         )
         return 1
     except Exception as error:
-        # Many different things can fail here (no internet, a cancelled
-        # login, an error from Google). They all mean the same to the user:
-        # the event was not added. Report it instead of crashing.
+        # Many different things can fail here (no internet, a cancelled or
+        # unfinished login, an error from Google). They all mean the same to
+        # the user: the event was not added. Report it instead of crashing.
         print(f"Could not add the event ({type(error).__name__}): {error}")
         return 1
     print(f"Added to your Study Planner calendar: {event['htmlLink']}")
@@ -184,20 +200,23 @@ def main(argv=None):
     try:
         if args.scenario:
             print(f"Scenario: {args.scenario} student")
-            evidence, days_until = dict(SCENARIOS[args.scenario]), None
+            # A copy, so nothing done here can change the shared scenario.
+            evidence, exam_note = dict(SCENARIOS[args.scenario]), None
         else:
-            evidence, days_until = collect_evidence(today)
+            evidence, exam_date = collect_evidence(today)
+            exam_note = describe_exam(exam_date, today)
 
         decision = best_action(evidence)
-        print(format_report(evidence, decision, days_until))
+        print(format_report(evidence, decision, exam_note))
         print()
 
         if ask("Add this to Google Calendar? (y/n): ", parse_yes_no):
             return add_to_calendar(decision.action, today)
         print("Nothing was added to your calendar.")
         return 0
+    # Python 3.14 allows listing several exceptions without brackets; this
+    # catches both. Ctrl+C, or the input ran out: stop instead of a traceback.
     except KeyboardInterrupt, EOFError:
-        # Ctrl+C, or the input ran out: stop quietly instead of a traceback.
         print("\nCancelled.")
         return 1
 
