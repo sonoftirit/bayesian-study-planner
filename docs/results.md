@@ -8,16 +8,15 @@ utility (EU) of each action and picks the highest; nothing is hard-coded.
 All numbers come from the model in [`planner/network.py`](../planner/network.py)
 and the utility table in [`docs/design.md`](design.md#5-utility-and-decision).
 The test file [`tests/test_results_doc.py`](../tests/test_results_doc.py)
-recomputes every table row below and fails if the document no longer matches
-the model.
+rebuilds every table below from the model, and checks each "Chosen" sentence,
+so it fails if the document no longer matches the model.
 
-To reproduce any scenario:
+To reproduce a scenario, run it by name (any name below works in place of
+`struggling`) and answer `n` to leave the calendar unchanged:
 
 ```powershell
 python -m planner.main --scenario struggling
 ```
-
-(answer `n` to leave the calendar unchanged).
 
 ## Contents
 
@@ -31,16 +30,17 @@ python -m planner.main --scenario struggling
 ## Summary
 
 Expected utility out of 100. The best action's value is in bold. "Margin" is
-how far the best action is ahead of the second best.
+how far the best action is ahead of the second best (using the rounded values
+shown).
 
 | Scenario | Difficulty A, B, C, days left | EU Intense | EU Light | EU Rest | Chosen | Margin |
 |---|---|:---:|:---:|:---:|:---:|:---:|
-| `struggling` | Hard, Hard, Hard, Few | **62.33** | 56.51 | 32.02 | Intense | 5.81 |
+| `struggling` | Hard, Hard, Hard, Few | **62.33** | 56.51 | 32.02 | Intense | 5.82 |
 | `average` | Easy, Hard, Easy, Many | 72.16 | **76.57** | 72.95 | Light | 3.62 |
 | `advanced` | Easy, Easy, Easy, Many | 73.13 | 83.18 | **86.53** | Rest | 3.35 |
 | `advanced-exam-soon` | Easy, Easy, Easy, Few | 65.21 | **77.27** | 72.86 | Light | 4.41 |
-| `average-exam-soon` | Easy, Hard, Easy, Few | 64.26 | **70.80** | 59.91 | Light | 6.53 |
-| `struggling-more-time` | Hard, Hard, Hard, Many | **70.17** | 61.94 | 42.72 | Intense | 8.22 |
+| `average-exam-soon` | Easy, Hard, Easy, Few | 64.26 | **70.80** | 59.91 | Light | 6.54 |
+| `struggling-more-time` | Hard, Hard, Hard, Many | **70.17** | 61.94 | 42.72 | Intense | 8.23 |
 | `two-hard-concepts` | Easy, Hard, Hard, Many | **71.17** | 69.31 | 57.00 | Intense | 1.86 |
 
 The three demo students get three different actions, as the assignment
@@ -64,8 +64,9 @@ probability of high stress, and the resulting expected utility.
 **Chosen: Intense.** With every concept hard, only focused study gives a good
 chance of mastering them, so Intense raises P(Pass) from 0.26 (Rest) to 0.77.
 It is also the most stressful option, but the gain in passing is worth far more
-than the stress penalty. Resting is the worst choice: it barely improves
-mastery and, this close to the exam, is not even calming.
+than the stress penalty. Resting is the worst choice: it leaves the hard
+concepts mostly unmastered (each has only a 0.25 chance) and, this close to the
+exam, is not even calming.
 
 ### `average`
 
@@ -113,8 +114,8 @@ evidence, to show which inputs the decision reacts to.
 | Light | 0.836 | 0.35 | **77.27** |
 | Rest | 0.796 | 0.40 | 72.86 |
 
-**Chosen: Light (was Rest).** Taking the day off right before an exam is
-not relaxing in this model: P(High stress) for Rest jumps from 0.05 to 0.40,
+**Chosen: Light (was Rest).** Taking the day off when the exam is 3 or fewer
+days away is not relaxing in this model: P(High stress) for Rest jumps from 0.05 to 0.40,
 higher than for a short review (0.35). With the main benefit of resting gone,
 a light review wins, by 4.41 points.
 
@@ -128,10 +129,10 @@ a light review wins, by 4.41 points.
 | Light | 0.751 | 0.35 | **70.80** |
 | Rest | 0.626 | 0.40 | 59.91 |
 
-**Chosen: Light (unchanged), with a larger margin** (6.53 instead of 3.62).
-A close exam makes both alternatives worse: Intense becomes more stressful
-(0.70 instead of 0.50) and Rest stops being calming (0.40 instead of 0.05).
-Light is affected least.
+**Chosen: Light (unchanged), with a larger margin** (6.54 instead of 3.62).
+A close exam raises stress for every action, but unevenly: Intense goes from
+0.50 to 0.70 and Rest from 0.05 to 0.40, while Light only goes from 0.20 to
+0.35. Light is affected least, so its lead grows.
 
 ### `struggling-more-time`
 
@@ -143,9 +144,11 @@ Light is affected least.
 | Light | 0.586 | 0.20 | 61.94 |
 | Rest | 0.298 | 0.05 | 42.72 |
 
-**Chosen: Intense (unchanged), with a larger margin** (8.22 instead of 5.81).
-With more time, an intense day is less stressful (0.50 instead of 0.70), so its
-large gain in mastery is even more clearly worth it. Note that the model
+**Chosen: Intense (unchanged), with a larger margin** (8.23 instead of 5.82).
+Mastery does not depend on days left, so each action's effect on learning is
+the same as for `struggling`. What changes is stress: every action is calmer
+with more time, but Intense gains the most (0.70 → 0.50, against 0.35 → 0.20
+for Light), so its lead grows. Note that the model
 decides one day at a time; it does not plan to spread study over the extra
 days (see [Limitations](#limitations)).
 
@@ -161,9 +164,11 @@ days (see [Limitations](#limitations)).
 
 **Chosen: Intense (was Light).** One more hard concept makes a one-hour review
 too little: P(Pass) with Light drops from 0.77 to 0.68, while Intense stays
-above 0.8. This is where the planner switches from Light to Intense. The
-margin (1.86) is smaller than for the demo students, because this student sits
-between the average and struggling profiles.
+above 0.8. With many days left, this is where the planner switches from Light
+to Intense (with few days left, two hard concepts still give Light; see the
+next section). The margin (1.86) is smaller than for the demo students,
+because this student sits between `average` (one hard concept) and
+`struggling-more-time` (three).
 
 ## Every possible situation
 
@@ -176,9 +181,9 @@ distinct situations:
 | Hard concepts | Many days left | Few days left |
 |---|:---:|:---:|
 | 0 | Rest (+3.35) | Light (+4.41) |
-| 1 | Light (+3.62) | Light (+6.53) |
+| 1 | Light (+3.62) | Light (+6.54) |
 | 2 | Intense (+1.86) | Light (+0.38) |
-| 3 | Intense (+8.22) | Intense (+5.81) |
+| 3 | Intense (+8.23) | Intense (+5.82) |
 
 Each cell is the best action and its margin over the second best.
 
@@ -190,9 +195,10 @@ What this shows:
   stressful and an intense day is very stressful (P(High stress) 0.70). Light
   wins unless every concept is hard.
 - **Two hard concepts with few days left is a near tie.** Light leads Intense
-  by only 0.38 points (63.68 vs 63.30). In this situation the model has no
-  real preference, and a small change to any probability could flip it. It is
-  deliberately not used as a demo scenario.
+  by only 0.38 points (63.68 vs 63.30). Changing P(Mastery = High | Hard,
+  Intense) from 0.90 to 0.91 is already enough to flip it to Intense. In this
+  situation the model has no real preference, so it is deliberately not used
+  as a demo scenario.
 
 ## Limitations
 
@@ -205,6 +211,13 @@ What this shows:
 - **One day at a time.** The planner picks today's action only. It does not
   plan a sequence of days, so it cannot reason "study lightly today because
   there is time for more later".
+- **Stress counts twice.** High stress lowers the chance of passing (by 0.15)
+  *and* scores lower in the utility table (70 instead of 100 for a pass). This
+  is intended (stress hurts performance and is unpleasant in itself), but it
+  makes the planner quite stress-averse, as the `advanced` result shows.
+- **Concepts are independent and equally important.** Mastering one concept
+  does not help with another, and every concept counts the same towards
+  passing.
 - **Coarse inputs.** Each concept is only Easy or Hard, and days left is only
   Few or Many; a real student's situation is more varied.
 - **Fixed session times.** Timed sessions always start at 10:00 today, even if

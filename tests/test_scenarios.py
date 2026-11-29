@@ -70,8 +70,9 @@ def test_every_extra_scenario_is_checked():
 
 
 def test_extra_scenarios_do_not_replace_the_demo_students():
-    assert ALL_SCENARIOS == {**SCENARIOS, **EXTRA_SCENARIOS}
+    # No extra scenario may reuse (and so hide) a demo student's name.
     assert not set(SCENARIOS) & set(EXTRA_SCENARIOS)
+    assert set(ALL_SCENARIOS) == set(SCENARIOS) | set(EXTRA_SCENARIOS)
 
 
 @pytest.mark.parametrize("name", EXTRA_SCENARIOS)

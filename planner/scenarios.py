@@ -37,7 +37,8 @@ EXTRA_SCENARIOS = {
     "average-exam-soon": {**SCENARIOS["average"], "DaysLeft": "Few"},
     # The struggling student, but with plenty of time before the exam.
     "struggling-more-time": {**SCENARIOS["struggling"], "DaysLeft": "Many"},
-    # Between the average and struggling students: two hard concepts.
+    # The average student with a second hard concept: between `average`
+    # (one hard concept) and `struggling-more-time` (three).
     "two-hard-concepts": {**SCENARIOS["average"], "Difficulty_C": "Hard"},
 }
 

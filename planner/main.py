@@ -188,8 +188,9 @@ def parse_args(argv):
     parser.add_argument(
         "--scenario",
         choices=ALL_SCENARIOS,
-        help="run a predefined student instead of answering questions "
-        "(struggling, average and advanced are the main demo students)",
+        metavar="NAME",
+        help="run a predefined student instead of answering questions. "
+        f"NAME is one of: {', '.join(ALL_SCENARIOS)}",
     )
     return parser.parse_args(argv)
 

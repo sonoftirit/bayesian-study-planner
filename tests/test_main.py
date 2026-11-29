@@ -160,7 +160,12 @@ def test_bad_yes_no_is_explained():
 
 @pytest.mark.parametrize(
     ("name", "expected"),
-    [("struggling", "Intense"), ("average", "Light"), ("advanced", "Rest")],
+    [
+        ("struggling", "Intense"),
+        ("average", "Light"),
+        ("advanced", "Rest"),
+        ("two-hard-concepts", "Intense"),  # an extra scenario runs too
+    ],
 )
 def test_scenario_prints_its_recommendation(run, calendar_calls, name, expected):
     code, out = run(["--scenario", name], ["n"])
