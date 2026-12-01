@@ -357,8 +357,7 @@ bayesian-study-planner/
 ├── .github/workflows/ci.yml   # CI: lint, format check and tests on every push
 ├── docs/
 │   ├── design.md              # variables, structure, every CPT with justifications
-│   ├── results.md             # every scenario's EU table, explanation, limitations
-│   └── presentation.md        # 5-minute presentation outline and demo script
+│   └── results.md             # every scenario's EU table, explanation, limitations
 ├── planner/
 │   ├── __init__.py
 │   ├── network.py             # Bayesian network structure and CPTs (build_model)
