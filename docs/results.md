@@ -24,6 +24,7 @@ python -m planner.main --scenario struggling
 - [The demo students](#the-demo-students)
 - [Extra scenarios: changing one thing](#extra-scenarios-changing-one-thing)
 - [Every possible situation](#every-possible-situation)
+- [More topics: a 4-topic student](#more-topics-a-4-topic-student)
 - [Limitations](#limitations)
 - [Calendar output](#calendar-output)
 
@@ -200,6 +201,58 @@ What this shows:
   situation the model has no real preference, so it is deliberately not used
   as a demo scenario.
 
+## More topics: a 4-topic student
+
+Everything above uses the default 3 topics (called concepts A, B and C). The
+planner also accepts a fourth topic; P(Pass) then depends on the *share* of
+topics mastered (see [`design.md`](design.md#34-examsuccess-given-every-mastery_x-and-stress)).
+This example is a student with **4 topics, 2 of them hard**, and the exam
+**2 days away** (few days left):
+
+| Topic (network letter) | Difficulty |
+|---|---|
+| Probability (A) | Easy |
+| Bayes' theorem (B) | Hard |
+| Bayesian networks (C) | Hard |
+| Utility (D) | Easy |
+
+| Action | P(Pass) | P(High stress) | Expected utility |
+|---|:---:|:---:|:---:|
+| Intense | 0.787 | 0.70 | 63.78 |
+| Light | 0.704 | 0.35 | **67.22** |
+| Rest | 0.525 | 0.40 | 52.26 |
+
+**Chosen: Light**, by 3.44 points. Compare the 3-topic students with few days
+left: with 1 of 3 topics hard Light wins clearly (Light by 6.54), and with
+2 of 3 hard it is a near tie (Light by only 0.38). Here half the topics are
+hard, a share between those two, and the margin lies between them too. Light
+still wins because the exam is close: Intense would raise P(Pass) from 0.70 to
+0.79, but at a 0.70 chance of high stress. With a third hard topic (Utility
+also Hard, so 3 of 4), the planner switches to Intense (by 1.21 points).
+
+How the one-hour Light session is split (largest first, as the planner prints
+it):
+
+| Topic | Difficulty | Time today |
+|---|---|:---:|
+| Bayes' theorem | Hard | 30 min |
+| Bayesian networks | Hard | 30 min |
+| Probability | Easy | 0 min |
+| Utility | Easy | 0 min |
+
+One hour is four 15-minute blocks. A light review raises P(Mastery = High) by
+0.35 for a hard topic and by only 0.04 for an easy one, so each hard topic's
+exact share is 4 × 0.35 / 0.78 = 1.79 blocks and each easy topic's is 0.21.
+That gives one whole block to each hard topic; the two blocks left over go to
+the largest leftovers (0.79 each), which are the two hard topics again. The
+easy topics get no time today. This split is a simple rule on top of the
+network, not inference (see
+[`design.md`](design.md#6-splitting-the-study-time-between-topics)).
+
+To reproduce it, run `python -m planner.main` (or use the web page) with any
+course name, an exam date 2 days from today, 4 topics, and the topics above
+in this order.
+
 ## Limitations
 
 - **The CPTs are hand-crafted**, not learned from student data. They follow
@@ -220,6 +273,16 @@ What this shows:
   passing.
 - **Coarse inputs.** Each concept is only Easy or Hard, and days left is only
   Few or Many; a real student's situation is more varied.
+- **The time split is a rule, not learned.** Minutes per topic follow each
+  topic's mastery gain in 15-minute blocks. It is a simple heuristic on top of
+  the network, not inference, and it does not model that a long session on one
+  topic gives less and less back.
+- **Four topics reuse the 3-topic tuning.** P(Pass) with 4 topics comes from
+  straight lines between the four 3-topic anchors, not from separately
+  justified values.
+- **Only 3 or 4 topics.** The assignment asks for about 10 variables; 3 topics
+  give 10 and 4 give 12, so larger exams have to be grouped into at most 4
+  topics.
 - **Fixed session times.** Timed sessions always start at 10:00 today, even if
   that time has passed.
 
@@ -233,6 +296,10 @@ When the user answers `y`, the chosen action becomes one event in the
 | Intense | "Intense study block", 10:00 to 15:00 |
 | Light | "Light review session", 10:00 to 11:00 |
 | Rest | All-day "Rest day" |
+
+The title starts with the course name, for example "COSC 329: Light review
+session", and the description lists the topics to focus on with their time
+(topics with no time today are left out).
 
 This was checked for real during development: a Light event (from
 `python -m planner.main`) and an all-day Rest event were created, confirmed in

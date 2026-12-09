@@ -2,9 +2,9 @@
 
 Every table in the document is rebuilt here from the model and compared row by
 row, so a changed number, a missing row or a stale extra row all fail. The
-"Chosen: ..." sentences, the near-tie figures and the calendar table are
-checked too. The rest of the prose is not; update it by hand when the tables
-change.
+"Chosen: ..." sentences, the near-tie figures, the margins quoted for the
+4-topic student and the calendar table are checked too. The rest of the prose
+is not; update it by hand when the tables change.
 """
 
 import datetime
@@ -14,9 +14,15 @@ from pathlib import Path
 import pytest
 
 from planner.calendar_client import EVENT_TYPES, STUDY_START
-from planner.decision import best_action, query_outcomes
-from planner.network import ACTIONS, CONCEPTS, difficulty_node
+from planner.decision import (
+    best_action,
+    high_stress_chance,
+    pass_chance,
+    query_outcomes,
+)
+from planner.network import ACTIONS, CONCEPTS, difficulty_node, topic_ids
 from planner.scenarios import ALL_SCENARIOS, EXTRA_SCENARIOS, SCENARIOS
+from planner.study_plan import Topic, format_minutes, make_plan
 
 RESULTS = Path(__file__).resolve().parents[1] / "docs" / "results.md"
 
@@ -27,6 +33,17 @@ BASE_SCENARIO = {
     "struggling-more-time": "struggling",
     "two-hard-concepts": "average",
 }
+
+# The 4-topic student in the "More topics" section, in the order typed in.
+FOUR_TOPICS = (
+    Topic("Probability", "Easy"),
+    Topic("Bayes' theorem", "Hard"),
+    Topic("Bayesian networks", "Hard"),
+    Topic("Utility", "Easy"),
+)
+FOUR_TOPICS_HEADING = "## More topics: a 4-topic student"
+# Any fixed day works: only the distance to the exam (2 days: Few) matters.
+TODAY = datetime.date(2026, 12, 1)
 
 
 # --- Rebuilding the tables from the model ------------------------------------
@@ -95,6 +112,41 @@ def decision_map_rows():
     return rows
 
 
+def four_topic_plan(topics=FOUR_TOPICS):
+    exam_date = TODAY + datetime.timedelta(days=2)
+    return make_plan("COSC 329", exam_date, topics, TODAY)
+
+
+def four_topic_input_rows():
+    """Each topic with the network letter it gets and its difficulty as the
+    network sees it (read back from the plan's evidence)."""
+    plan = four_topic_plan()
+    letters = topic_ids(len(plan.topics))
+    return [
+        f"| {topic.name} ({letter}) | {plan.evidence[difficulty_node(letter)]} |"
+        for topic, letter in zip(plan.topics, letters, strict=True)
+    ]
+
+
+def four_topic_detail_rows():
+    decision = four_topic_plan().decision
+    rows = []
+    for action in ACTIONS:
+        outcomes = decision.outcomes[action]
+        p_pass = pass_chance(outcomes)
+        p_high = high_stress_chance(outcomes)
+        eu = eu_cell(decision.expected_utilities[action], action == decision.action)
+        rows.append(f"| {action} | {p_pass:.3f} | {p_high:.2f} | {eu} |")
+    return rows
+
+
+def four_topic_time_rows():
+    return [
+        f"| {time.name} | {time.difficulty} | {format_minutes(time.minutes)} |"
+        for time in four_topic_plan().topic_times
+    ]
+
+
 def calendar_rows():
     rows = []
     for action, event_type in EVENT_TYPES.items():
@@ -123,6 +175,12 @@ def section(document, name):
     assert document.count(heading) == 1, f"expected one section for {name}"
     after = document.split(heading)[1]
     return after.split("\n## ")[0].split("\n### ")[0]
+
+
+def four_topic_section(document):
+    """The text of the "More topics" section, up to the next heading."""
+    assert document.count(FOUR_TOPICS_HEADING) == 1
+    return document.split(FOUR_TOPICS_HEADING)[1].split("\n## ")[0]
 
 
 def table(text, header_start):
@@ -171,6 +229,32 @@ def test_decision_map_matches_the_model(document):
 def test_near_tie_figures_match_the_model(document):
     eus = best_action(evidence_with_hard_concepts(2, "Few")).expected_utilities
     assert f"({eus['Light']:.2f} vs {eus['Intense']:.2f})" in document
+
+
+def test_four_topic_tables_match_the_model(document):
+    text = four_topic_section(document)
+    assert table(text, "| Topic (network letter) |") == four_topic_input_rows()
+    assert table(text, "| Action | P(Pass)") == four_topic_detail_rows()
+    assert table(text, "| Topic | Difficulty | Time today |") == four_topic_time_rows()
+
+
+def test_four_topic_choice_and_margins_match_the_model(document):
+    text = four_topic_section(document)
+    decision = four_topic_plan().decision
+    eus = decision.expected_utilities
+    assert f"**Chosen: {decision.action}**, by {margin(eus)} points." in text
+    # The 3-topic situations it is compared with: 1 and 2 of 3 hard, few days.
+    one_hard = best_action(evidence_with_hard_concepts(1, "Few"))
+    assert one_hard.action == "Light"
+    assert f"(Light by {margin(one_hard.expected_utilities)})" in text
+    near_tie = best_action(evidence_with_hard_concepts(2, "Few"))
+    assert near_tie.action == "Light"
+    assert f"(Light by only {margin(near_tie.expected_utilities)})" in text
+    # One more hard topic: the fourth one, Utility, becomes hard as well.
+    harder = four_topic_plan((*FOUR_TOPICS[:3], Topic("Utility", "Hard"))).decision
+    switch = f"switches to Intense (by {margin(harder.expected_utilities)} points)"
+    assert harder.action == "Intense"
+    assert switch in text
 
 
 def test_calendar_table_matches_the_event_types(document):
