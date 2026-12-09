@@ -1,0 +1,31 @@
+# Settings for the web interface (streamlit run app.py).
+
+[browser]
+# Do not send usage statistics to Streamlit.
+gatherUsageStats = false
+
+[client]
+# Hide developer buttons such as "Deploy": this page is a tool, not a demo app.
+toolbarMode = "viewer"
+
+[server]
+# Only this computer can open the page. Otherwise anyone on the same network
+# could use it to add events to the owner's Google Calendar.
+address = "localhost"
+# Skip the e-mail question Streamlit asks in the terminal on its first run.
+# (headless = true would also skip it, but would stop the browser from
+# opening the page automatically.)
+showEmailPrompt = false
+
+[theme]
+base = "light"
+# A calm deep teal, dark enough for white text on buttons to stay readable.
+primaryColor = "#0F6E6E"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F6F8"
+textColor = "#1E2A32"
+linkColor = "#0F6E6E"
+borderColor = "#DDE3E8"
+baseRadius = "medium"
+buttonRadius = "medium"
+showWidgetBorder = true

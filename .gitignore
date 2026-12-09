@@ -14,3 +14,6 @@ htmlcov/
 # Google OAuth secrets: never commit these
 credentials.json
 token.json
+
+# Streamlit secrets, if any are ever added
+.streamlit/secrets.toml
