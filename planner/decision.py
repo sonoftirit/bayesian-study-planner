@@ -1,12 +1,13 @@
 """Inference and decision: which action gives the best expected outcome.
 
-Inference task: for each action a, compute
+Inference task: for an exam with N topics (3 or 4) and each action a, compute
 
-    P(ExamSuccess, Stress | Difficulty_A, Difficulty_B, Difficulty_C,
+    P(ExamSuccess, Stress | Difficulty_A, ..., Difficulty_<Nth letter>,
                             DaysLeft, Action=a)
 
 ExamSuccess and Stress are the query variables. They are queried jointly
-because the utility function scores each (ExamSuccess, Stress) pair.
+because the utility function scores each (ExamSuccess, Stress) pair. The
+number of topics is read from the evidence: one Difficulty variable per topic.
 
 Decision: the expected utility of an action is the probability-weighted
 average of those scores, and the planner picks the action with the highest one.
@@ -19,22 +20,18 @@ from pgmpy.inference import VariableElimination
 
 from planner.network import (
     ACTIONS,
-    CONCEPTS,
     DAYS_LEFT_STATES,
     DIFFICULTY_STATES,
+    MAX_TOPICS,
+    MIN_TOPICS,
+    allowed_topic_counts,
     build_model,
+    check_topic_count,
     difficulty_node,
+    topic_ids,
 )
 
 QUERY_VARIABLES = ["ExamSuccess", "Stress"]
-
-# The observed variables and their allowed states. The planner always needs
-# every one of them: if one were missing, pgmpy would quietly average over it
-# and return a plausible-looking but wrong answer.
-EVIDENCE_STATES = {
-    **{difficulty_node(concept): DIFFICULTY_STATES for concept in CONCEPTS},
-    "DaysLeft": DAYS_LEFT_STATES,
-}
 
 # U(ExamSuccess, Stress). Passing matters most; low stress is a bonus.
 UTILITY = {
@@ -46,32 +43,77 @@ UTILITY = {
 
 
 class Decision(NamedTuple):
-    """The chosen action plus the expected utility of every action."""
+    """The chosen action, the expected utility of every action, and (when
+    filled by best_action) the query_outcomes result for every action."""
 
     action: str
     expected_utilities: dict[str, float]
+    outcomes: dict[str, dict] | None = None
+
+
+def evidence_states(topic_count):
+    """The observed variables for `topic_count` topics and their allowed states.
+
+    The planner always needs every one of them: if one were missing, pgmpy
+    would quietly average over it and return a plausible-looking but wrong
+    answer.
+    """
+    return {
+        **{
+            difficulty_node(topic_id): DIFFICULTY_STATES
+            for topic_id in topic_ids(topic_count)
+        },
+        "DaysLeft": DAYS_LEFT_STATES,
+    }
+
+
+def get_inference(topic_count=3):
+    """The inference engine for `topic_count` topics, built once and reused."""
+    check_topic_count(topic_count)
+    # A separate cached helper, so get_inference() and get_inference(3)
+    # share one engine instead of being cached as two different calls.
+    return _build_inference(topic_count)
 
 
 @cache
-def get_inference():
-    """Build the model and its inference engine once, then reuse them."""
-    return VariableElimination(build_model())
+def _build_inference(topic_count):
+    return VariableElimination(build_model(topic_count))
 
 
 def validate_evidence(evidence):
-    """Raise ValueError unless `evidence` sets exactly the observed variables."""
-    missing = EVIDENCE_STATES.keys() - evidence.keys()
-    unexpected = evidence.keys() - EVIDENCE_STATES.keys()
+    """Raise ValueError unless `evidence` sets exactly the observed variables.
+
+    The topic count is the number of Difficulty_* keys; they must be the first
+    letters in order (Difficulty_A, Difficulty_B, ...) with no gaps. Returns
+    the topic count so callers do not have to work it out again.
+    """
+    difficulty_keys = [
+        key
+        for key in evidence
+        if isinstance(key, str) and key.startswith("Difficulty_")
+    ]
+    topic_count = len(difficulty_keys)
+    if not MIN_TOPICS <= topic_count <= MAX_TOPICS:
+        raise ValueError(
+            f"Evidence must set {allowed_topic_counts()} Difficulty variables "
+            f"(Difficulty_A, Difficulty_B, ... in order), got {topic_count}: "
+            f"{sorted(difficulty_keys)}."
+        )
+
+    expected = evidence_states(topic_count)
+    missing = expected.keys() - evidence.keys()
+    unexpected = evidence.keys() - expected.keys()
     if missing or unexpected:
         raise ValueError(
-            f"Evidence must set exactly {sorted(EVIDENCE_STATES)}; "
-            f"missing {sorted(missing)}, unexpected {sorted(unexpected)}."
+            f"Evidence must set exactly {sorted(expected)}; "
+            f"missing {sorted(missing)}, unexpected {sorted(unexpected, key=str)}."
         )
     for variable, state in evidence.items():
-        if state not in EVIDENCE_STATES[variable]:
+        if state not in expected[variable]:
             raise ValueError(
-                f"{variable} must be one of {EVIDENCE_STATES[variable]}, got {state!r}."
+                f"{variable} must be one of {expected[variable]}, got {state!r}."
             )
+    return topic_count
 
 
 def query_outcomes(evidence, action):
@@ -81,11 +123,11 @@ def query_outcomes(evidence, action):
     {"Difficulty_A": "Hard", ..., "DaysLeft": "Few"}. The result maps each
     (exam_success, stress) pair, such as ("Pass", "Low"), to its probability.
     """
-    validate_evidence(evidence)
+    topic_count = validate_evidence(evidence)
     if action not in ACTIONS:
         raise ValueError(f"Action must be one of {ACTIONS}, got {action!r}.")
 
-    joint = get_inference().query(
+    joint = get_inference(topic_count).query(
         QUERY_VARIABLES,
         evidence={**evidence, "Action": action},
         joint=True,
@@ -103,14 +145,25 @@ def expected_utility(outcomes):
     return sum(p * UTILITY[outcome] for outcome, p in outcomes.items())
 
 
+def pass_chance(outcomes):
+    """P(ExamSuccess = Pass) from a query_outcomes result."""
+    return outcomes[("Pass", "Low")] + outcomes[("Pass", "High")]
+
+
+def high_stress_chance(outcomes):
+    """P(Stress = High) from a query_outcomes result."""
+    return outcomes[("Pass", "High")] + outcomes[("Fail", "High")]
+
+
 def best_action(evidence):
     """Score every action and return the one with the highest expected utility.
 
     On an exact tie the action listed first in ACTIONS wins, because max()
     keeps the first maximum it sees. That makes the result deterministic.
     """
+    outcomes = {action: query_outcomes(evidence, action) for action in ACTIONS}
     expected_utilities = {
-        action: expected_utility(query_outcomes(evidence, action)) for action in ACTIONS
+        action: expected_utility(outcomes[action]) for action in ACTIONS
     }
     action = max(expected_utilities, key=expected_utilities.get)
-    return Decision(action, expected_utilities)
+    return Decision(action, expected_utilities, outcomes)

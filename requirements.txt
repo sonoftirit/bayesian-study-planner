@@ -8,3 +8,8 @@ google-auth-httplib2==0.4.4
 oauthlib==4.0.1
 # Time zone data for zoneinfo (Windows has no built-in time zone database).
 tzdata==2026.6
+# The web interface (streamlit run app.py).
+streamlit==1.68.0
+# The comparison chart on the web page. Installed by Streamlit already; pinned
+# here because the code imports it by name.
+altair==6.4.0

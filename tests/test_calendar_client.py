@@ -15,14 +15,24 @@ import planner.calendar_client as calendar_client
 from planner.calendar_client import (
     CALENDAR_NAME,
     SCOPES,
+    add_plan_to_calendar,
     build_event,
     create_event_for_action,
     delete_event,
+    describe_calendar_error,
     find_or_create_calendar,
 )
+from planner.study_plan import TopicTime
 
 DAY = datetime.date(2026, 11, 25)
 STUDY_PLANNER_ONLY = [{"items": [{"id": "sp", "summary": CALENDAR_NAME}]}]
+BASE_DESCRIPTION = "Recommended by the Bayesian study planner."
+TOPIC_TIMES = (
+    TopicTime("Bayes' theorem", "Hard", 150),
+    TopicTime("Markov chains", "Hard", 120),
+    TopicTime("Sampling", "Easy", 30),
+    TopicTime("Probability rules", "Easy", 0),
+)
 
 
 def fake_service(calendar_pages=({"items": []},), created_calendar_id="new-id"):
@@ -94,6 +104,58 @@ def test_unknown_action_is_rejected():
 def test_date_must_be_a_plain_date(bad_date):
     with pytest.raises(TypeError, match="datetime.date"):
         build_event("Rest", bad_date)
+
+
+def test_event_without_a_course_keeps_the_plain_title_and_description():
+    event = build_event("Light", DAY)
+
+    assert event["summary"] == "Light review session"
+    assert event["description"] == BASE_DESCRIPTION
+
+
+@pytest.mark.parametrize(
+    ("action", "summary"),
+    [
+        ("Intense", "COSC 329: Intense study block"),
+        ("Light", "COSC 329: Light review session"),
+        ("Rest", "COSC 329: Rest day"),
+    ],
+)
+def test_event_title_names_the_course(action, summary):
+    assert build_event(action, DAY, course="COSC 329")["summary"] == summary
+
+
+def test_description_lists_the_topics_that_get_time():
+    event = build_event("Intense", DAY, "COSC 329", TOPIC_TIMES)
+
+    assert event["description"] == (
+        "Recommended by the Bayesian study planner.\n"
+        "\n"
+        "Focus for today:\n"
+        "- Bayes' theorem: 2 h 30 min\n"
+        "- Markov chains: 2 h\n"
+        "- Sampling: 30 min"
+    )
+    # Only the title and description change; the times stay the same.
+    plain = build_event("Intense", DAY)
+    assert event["start"] == plain["start"]
+    assert event["end"] == plain["end"]
+
+
+def test_rest_day_lists_no_topics():
+    resting = tuple(TopicTime(time.name, time.difficulty, 0) for time in TOPIC_TIMES)
+
+    event = build_event("Rest", DAY, "COSC 329", resting)
+
+    assert event["description"] == BASE_DESCRIPTION
+
+
+@pytest.mark.parametrize(
+    ("course", "error"), [("", ValueError), ("   ", ValueError), (329, TypeError)]
+)
+def test_course_must_be_a_non_empty_string(course, error):
+    with pytest.raises(error, match="course"):
+        build_event("Light", DAY, course=course)
 
 
 # --- Finding the Study Planner calendar --------------------------------------
@@ -207,6 +269,73 @@ def test_other_google_errors_are_not_hidden():
 
     with pytest.raises(HttpError):
         create_event_for_action("Light", DAY, service)
+
+
+def test_course_and_topics_reach_the_inserted_event():
+    service = fake_service(STUDY_PLANNER_ONLY)
+
+    create_event_for_action("Intense", DAY, service, "COSC 329", TOPIC_TIMES)
+
+    expected = build_event("Intense", DAY, "COSC 329", TOPIC_TIMES)
+    assert inserted_event(service)["body"] == expected
+
+
+def test_plan_is_added_for_today_with_its_course_and_topics():
+    service = fake_service(STUDY_PLANNER_ONLY)
+    created = {"id": "evt", "htmlLink": "https://calendar.google.com/event?eid=x"}
+    service.events.return_value.insert.return_value.execute.return_value = created
+    plan = SimpleNamespace(
+        action="Light", today=DAY, course="COSC 329", topic_times=TOPIC_TIMES
+    )
+
+    assert add_plan_to_calendar(plan, service) == created
+
+    kwargs = inserted_event(service)
+    assert kwargs["calendarId"] == "sp"
+    assert kwargs["body"] == build_event("Light", DAY, "COSC 329", TOPIC_TIMES)
+
+
+def test_adding_a_plan_uses_the_saved_login_by_default(monkeypatch):
+    service = fake_service(STUDY_PLANNER_ONLY)
+    monkeypatch.setattr(calendar_client, "get_service", lambda: service)
+    plan = SimpleNamespace(action="Rest", today=DAY, course="COSC 329", topic_times=())
+
+    add_plan_to_calendar(plan)
+
+    assert inserted_event(service)["body"]["summary"] == "COSC 329: Rest day"
+
+
+def test_missing_credentials_message_points_to_the_readme():
+    message = describe_calendar_error(FileNotFoundError("credentials.json"))
+
+    assert message == (
+        "Could not add the event: credentials.json was not found in the "
+        'folder you ran the planner from. See "Set up Google Calendar access" '
+        "in the README."
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (
+            PermissionError("The Google login was cancelled."),
+            "Could not add the event (PermissionError): "
+            "The Google login was cancelled.",
+        ),
+        (
+            TimeoutError("The Google login was not finished within 5 minutes."),
+            "Could not add the event (TimeoutError): "
+            "The Google login was not finished within 5 minutes.",
+        ),
+        (
+            OSError("No internet"),
+            "Could not add the event (OSError): No internet",
+        ),
+    ],
+)
+def test_other_calendar_errors_name_their_type(error, message):
+    assert describe_calendar_error(error) == message
 
 
 def test_delete_event_targets_the_given_calendar():

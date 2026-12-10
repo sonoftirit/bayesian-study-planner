@@ -17,6 +17,8 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from oauthlib.oauth2 import AccessDeniedError
 
+from planner.formatting import format_minutes
+
 SCOPES = [
     # Create the app's own calendars, and manage events only in those. The app
     # cannot read or change events in any other calendar, including the main one.
@@ -109,7 +111,7 @@ def find_or_create_calendar(service):
     return service.calendars().insert(body=body).execute()["id"]
 
 
-def build_event(action, date):
+def build_event(action, date, course=None, topic_times=None):
     """Return the Google Calendar event body for `action` on `date`.
 
     Intense and Light are timed sessions starting at STUDY_START in Vancouver
@@ -117,6 +119,10 @@ def build_event(action, date):
     name, so Google applies Vancouver's current offset itself. Rest is an
     all-day event; Google treats its end date as exclusive, so a one-day event
     ends on the next day.
+
+    With a `course`, the title names it ("COSC 329: Intense study block").
+    `topic_times` (TopicTimes from the study plan) are listed in the
+    description; topics with no time today are left out.
     """
     if action not in EVENT_TYPES:
         raise ValueError(f"Action must be one of {list(EVENT_TYPES)}, got {action!r}.")
@@ -124,11 +130,19 @@ def build_event(action, date):
     # all-day event, so insist on a plain date.
     if isinstance(date, datetime.datetime) or not isinstance(date, datetime.date):
         raise TypeError(f"date must be a datetime.date, got {date!r}.")
+    if course is not None:
+        if not isinstance(course, str):
+            raise TypeError(f"course must be a string, got {course!r}.")
+        if not course.strip():
+            raise ValueError("course must not be empty.")
 
     event_type = EVENT_TYPES[action]
+    summary = event_type.title
+    if course is not None:
+        summary = f"{course.strip()}: {summary}"
     event = {
-        "summary": event_type.title,
-        "description": "Recommended by the Bayesian study planner.",
+        "summary": summary,
+        "description": _describe_focus(topic_times),
     }
     if event_type.hours is None:
         next_day = date + datetime.timedelta(days=1)
@@ -142,13 +156,25 @@ def build_event(action, date):
     return event
 
 
-def create_event_for_action(action, date, service=None):
+def _describe_focus(topic_times):
+    """The event description: where it came from, then the time per topic."""
+    description = "Recommended by the Bayesian study planner."
+    focus = [topic for topic in topic_times or () if topic.minutes > 0]
+    if not focus:
+        return description
+    lines = [f"- {topic.name}: {format_minutes(topic.minutes)}" for topic in focus]
+    return description + "\n\nFocus for today:\n" + "\n".join(lines)
+
+
+def create_event_for_action(action, date, service=None, course=None, topic_times=None):
     """Add the event for `action` on `date` to the Study Planner calendar.
 
     Returns the created event, which includes its "htmlLink". `service` can be
     passed in (the tests pass a fake one); otherwise the saved login is used.
+    `course` and `topic_times` are passed on to build_event.
     """
-    event = build_event(action, date)  # check the input before any network call
+    # Check the input before any network call.
+    event = build_event(action, date, course, topic_times)
     if service is None:
         service = get_service()
     calendar_id = find_or_create_calendar(service)
@@ -164,6 +190,34 @@ def create_event_for_action(action, date, service=None):
                 "calendar in Google Calendar and run the planner again."
             ) from error
         raise
+
+
+def add_plan_to_calendar(plan, service=None):
+    """Add today's event for a StudyPlan (see planner.study_plan)."""
+    return create_event_for_action(
+        plan.action,
+        plan.today,
+        service,
+        course=plan.course,
+        topic_times=plan.topic_times,
+    )
+
+
+def describe_calendar_error(error):
+    """The message to show the user when adding the event failed.
+
+    Many different things can fail (no internet, a cancelled or unfinished
+    login, an error from Google). They all mean the same to the user: the
+    event was not added. Only a missing credentials.json gets its own advice,
+    because the user can fix it by following the README.
+    """
+    if isinstance(error, FileNotFoundError):
+        return (
+            "Could not add the event: credentials.json was not found in the "
+            "folder you ran the planner from. See "
+            '"Set up Google Calendar access" in the README.'
+        )
+    return f"Could not add the event ({type(error).__name__}): {error}"
 
 
 def delete_event(service, calendar_id, event_id):
