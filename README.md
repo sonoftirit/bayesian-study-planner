@@ -31,6 +31,7 @@ Google Calendar API, named after the course and listing the topics to study.
 - [Tests and quality](#tests-and-quality)
 - [Project structure](#project-structure)
 - [Limitations](#limitations)
+- [Known issues](#known-issues)
 - [Tech stack](#tech-stack)
 
 ---
@@ -500,6 +501,32 @@ bayesian-study-planner/
 
 The [results document](docs/results.md#limitations) discusses these in more
 detail.
+
+## Known issues
+
+These are things that do not work as well as they should, or that have not
+been checked yet:
+
+- **Duplicate events.** Nothing stops the same plan from being added twice.
+  The web page refuses a second click for the plan on screen, but running the
+  command line twice, or reloading the page, adds a second event.
+- **Event time.** Events are always added for today, and study sessions always
+  start at 10:00, even when that time has already passed.
+- **Date box on the web page.** Typing a whole date into the exam date box with
+  the keyboard can put the digits in the wrong part of the field. Picking the
+  day from the calendar pop-up works.
+- **Google login.** While the Google Cloud app is in testing mode, Google ends
+  the saved login after 7 days, so the browser asks you to log in again.
+- **Start folder.** Both the web page and the command line look for
+  `credentials.json` and `token.json` in the folder they were started from,
+  so they must be started from the project folder.
+- **Not yet checked by hand.** The automated tests check the exact event data
+  with a fake Google service. Events with the new course-name titles (for
+  example "COSC 329: Light review session") have not yet been added to a real
+  Google Calendar.
+- **Demo students.** `--scenario` runs use the course name "Demo course" and
+  the topic names "Topic A", "Topic B" and "Topic C", so their calendar events
+  carry those names too.
 
 ## Tech stack
 
