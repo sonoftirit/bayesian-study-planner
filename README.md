@@ -30,6 +30,7 @@ Google Calendar API, named after the course and listing the topics to study.
 - [Running the planner](#running-the-planner)
 - [Tests and quality](#tests-and-quality)
 - [Project structure](#project-structure)
+- [Project status](#project-status)
 - [Limitations](#limitations)
 - [Known issues](#known-issues)
 - [Tech stack](#tech-stack)
@@ -451,6 +452,30 @@ What the tests cover:
 Any warning during the tests counts as a failure. GitHub Actions runs the same
 three commands on every push and pull request.
 
+### Testing criteria
+
+The project counts as working when all of these hold:
+
+| Criterion | How it is checked | Current result |
+|---|---|---|
+| Every unit test passes, with no warnings | `pytest` (warnings are turned into failures in `pyproject.toml`) | 454 passed |
+| The code is almost fully exercised by the tests | `pytest --cov=planner` | 99% coverage |
+| The model is valid | every CPT sums to 1 and pgmpy's `check_model()` passes | passes |
+| Expected utilities are right | compared with values worked out by hand from the CPTs | passes |
+| The planner adapts to the student | struggling → Intense, average → Light, advanced → Rest | passes |
+| The written results match the code | `tests/test_results_doc.py` rebuilds every table in `docs/results.md` | passes |
+| The right calendar event is sent | a fake Google service records the exact event (title, times, time zone, description) | passes |
+| The code is clean | `ruff check .` and `ruff format --check .` | no problems |
+
+### Test cases and data
+
+There is no training data: the model is hand-crafted, so nothing is learned.
+The test cases are the student scenarios in
+[`planner/scenarios.py`](planner/scenarios.py) (3 demo students and 4 extra
+ones), all 16 combinations of evidence for 3 topics, and a 4-topic example.
+Their inputs and results are listed in [`docs/results.md`](docs/results.md).
+The tests themselves are in [`tests/`](tests/).
+
 ## Project structure
 
 ```
@@ -475,6 +500,7 @@ bayesian-study-planner/
 │   ├── test_network.py
 │   ├── test_decision.py
 │   ├── test_study_plan.py
+│   ├── test_formatting.py
 │   ├── test_scenarios.py
 │   ├── test_calendar_client.py
 │   ├── test_main.py
@@ -485,6 +511,35 @@ bayesian-study-planner/
 ├── requirements.txt           # runtime dependencies (pinned)
 └── requirements-dev.txt       # testing and linting tools (pinned)
 ```
+
+## Project status
+
+Every feature in the original project plan is finished. The table maps each
+one to the files that build it and the tests that check it.
+
+| Feature in the original plan | Status | Code | Tests |
+|---|---|---|---|
+| Bayesian network of about 10 variables: difficulty of 3+ concepts, days left, stress, mastery, exam success | Done (10 variables for 3 topics, 12 for 4) | `planner/network.py` | `tests/test_network.py` |
+| Hand-crafted CPTs with a reason for every number | Done | `planner/network.py`, explained in [`docs/design.md`](docs/design.md) | `tests/test_network.py` |
+| Inference task with documented query variables (`ExamSuccess`, `Stress`), using a built-in algorithm | Done (pgmpy Variable Elimination) | `planner/decision.py` | `tests/test_decision.py` |
+| 3 actions: Intense 5-hour block, Light 1-hour review, Rest day | Done | `planner/decision.py` | `tests/test_decision.py` |
+| Utility function over exam success and stress; expected utility of each action; best action taken | Done | `planner/decision.py` | `tests/test_decision.py` |
+| Google Calendar integration | Done (OAuth, own "Study Planner" calendar) | `planner/calendar_client.py` | `tests/test_calendar_client.py` |
+| Student scenarios (struggling, average, advanced) that lead to different actions | Done (3 demo students and 4 extra scenarios) | `planner/scenarios.py` | `tests/test_scenarios.py`, `tests/test_results_doc.py` |
+| Command-line program | Done | `planner/main.py` | `tests/test_main.py` |
+| Results with an EU table for every scenario | Done | [`docs/results.md`](docs/results.md) | `tests/test_results_doc.py` |
+| CI: lint and tests on every push | Done | `.github/workflows/ci.yml` | runs all of the above |
+
+Added after the plan:
+
+| Extra feature | Status | Code | Tests |
+|---|---|---|---|
+| Course name and 3 or 4 named topics | Done | `planner/study_plan.py` | `tests/test_study_plan.py` |
+| Study time per topic, in 15-minute blocks | Done | `planner/study_plan.py`, `planner/formatting.py` | `tests/test_study_plan.py`, `tests/test_formatting.py` |
+| Web interface | Done | `app.py`, `planner/gui.py` | `tests/test_gui.py` |
+
+Bugs and open problems are listed under [Known issues](#known-issues). There
+are no known wrong results in the model or the decision.
 
 ## Limitations
 
