@@ -575,10 +575,6 @@ been checked yet:
 - **Start folder.** Both the web page and the command line look for
   `credentials.json` and `token.json` in the folder they were started from,
   so they must be started from the project folder.
-- **Not yet checked by hand.** The automated tests check the exact event data
-  with a fake Google service. Events with the new course-name titles (for
-  example "COSC 329: Light review session") have not yet been added to a real
-  Google Calendar.
 - **Demo students.** `--scenario` runs use the course name "Demo course" and
   the topic names "Topic A", "Topic B" and "Topic C", so their calendar events
   carry those names too.
